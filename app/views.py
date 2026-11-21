@@ -2,6 +2,8 @@ import datetime
 import logging
 import math
 import re
+import uuid
+from functools import wraps
 
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
@@ -11,7 +13,7 @@ from django.utils.crypto import salted_hmac
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from rest_framework import serializers, status
-from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
+from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
@@ -22,6 +24,7 @@ from .jwt import (
 	create_access_token,
 	create_refresh_token,
 	delete_refresh_cookie,
+	get_cookie_options,
 	jwt_decode,
 	set_refresh_cookie,
 )
@@ -36,7 +39,8 @@ LOGIN_USERNAME_PATTERN = re.compile(r"[A-Za-z0-9]+")
 
 class SignInRateThrottle(SimpleRateThrottle):
 	scope = 'signin'
-	count_requests = False
+	cookie_name = 'signin_browser'
+	cookie_salt = 'app.signin-browser'
 
 	def parse_rate(self, rate):
 		if rate is None:
@@ -50,17 +54,9 @@ class SignInRateThrottle(SimpleRateThrottle):
 		return count, duration * int(multiplier or 1)
 
 	def get_cache_key(self, request, view):
-		identifier = request.data.get('username') if isinstance(request.data, dict) else None
-		if not isinstance(identifier, str) or not identifier.strip():
-			return None
-		identifier = identifier.strip().lower()
-		users = list(User.objects.filter(
-			Q(username__iexact=identifier)
-			| Q(email__iexact=identifier)
-			| Q(profileuser__login_username_key=identifier)
-		).values_list('pk', flat=True)[:2])
-		identity = f'user:{users[0]}' if len(users) == 1 else f'identifier:{identifier}'
-		return salted_hmac(f'app.signin-rate-limit.{self.scope}', identity, algorithm='sha256').hexdigest()
+		identity = request.get_signed_cookie(self.cookie_name, default='', salt=self.cookie_salt)
+		self.browser_id = identity if re.fullmatch(r'[a-f0-9]{32}', identity) else uuid.uuid4().hex
+		return salted_hmac('app.signin-rate-limit.browser', self.browser_id, algorithm='sha256').hexdigest()
 
 	def allow_request(self, request, view):
 		key = self.get_cache_key(request, view)
@@ -78,33 +74,32 @@ class SignInRateThrottle(SimpleRateThrottle):
 			if counter.attempts >= self.num_requests:
 				self.retry_seconds = max(1, self.duration - elapsed)
 				return False
-			if self.count_requests:
-				counter.attempts += 1
+			counter.attempts += 1
 			counter.save(update_fields=['attempts', 'window_started_at'])
-			self.counter = counter
 		return True
-
-	def record_failure(self):
-		self.counter.attempts += 1
-		self.counter.save(update_fields=['attempts'])
-
-	def reset(self):
-		self.counter.attempts = 0
-		self.counter.window_started_at = timezone.now()
-		self.counter.save(update_fields=['attempts', 'window_started_at'])
 
 	def wait(self):
 		return self.retry_seconds
 
 
-class SignInIPRateThrottle(SignInRateThrottle):
-	scope = 'signin_ip'
-	count_requests = True
-
-	def get_cache_key(self, request, view):
-		# Forwarded headers are client-controlled unless a trusted proxy validates them.
-		identity = request.META.get('REMOTE_ADDR') or 'unknown'
-		return salted_hmac('app.signin-rate-limit.ip', identity, algorithm='sha256').hexdigest()
+def signin_browser_limited(view):
+	@wraps(view)
+	def wrapped(request, *args, **kwargs):
+		limit = SignInRateThrottle()
+		if limit.allow_request(request, None):
+			response = view(request, *args, **kwargs)
+		else:
+			response = Response(
+				{'message': 'Please try again later.'},
+				status=status.HTTP_429_TOO_MANY_REQUESTS,
+				headers={'Retry-After': str(math.ceil(limit.wait()))},
+			)
+		response.set_signed_cookie(
+			limit.cookie_name, limit.browser_id, salt=limit.cookie_salt,
+			max_age=30 * 24 * 60 * 60, httponly=True, **get_cookie_options(request),
+		)
+		return response
+	return wrapped
 
 class TempNetResponseMsg:
 	NO_TOKEN		 	 = {'status': 'Not Found', 'message': 'No Token'}
@@ -219,6 +214,8 @@ def Api_AccessKey(request, cmd):
 @authentication_classes([])
 @permission_classes([AllowAny])
 def CheckKey(request, cmd):
+	if not isinstance(request.data, dict):
+		return Response({'code': 'invalid_request', 'message': 'Invalid request format. Send a JSON object.'}, status=400)
 	accessKey = request.data.get('accessKey', None)
 	if not accessKey:
 		return Response({"error": "No access."}, status=status.HTTP_400_BAD_REQUEST)
@@ -235,6 +232,8 @@ def CheckKey(request, cmd):
 @authentication_classes([])
 @permission_classes([AllowAny])
 def Api_SignUp(request, cmd):
+	if not isinstance(request.data, dict):
+		return Response({'code': 'invalid_request', 'message': 'Invalid request format. Send a JSON object.'}, status=400)
 	username = request.data.get('username', None)
 	email = request.data.get('email', None)
 	password = request.data.get('password', None)
@@ -320,8 +319,10 @@ def Api_SignUp(request, cmd):
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([AllowAny])
-@throttle_classes([SignInIPRateThrottle])
+@signin_browser_limited
 def Api_SignIn(request, cmd):
+	if not isinstance(request.data, dict):
+		return Response({'code': 'invalid_request', 'message': 'Invalid request format. Send a JSON object.'}, status=400)
 	username = request.data.get('username', None)
 	password = request.data.get('password', None)
 	token = request.data.get("captcha_token")
@@ -336,23 +337,14 @@ def Api_SignIn(request, cmd):
 	if not isinstance(username, str) or not username.strip() or not isinstance(password, str) or not password:
 		return Response({'status': 'Failure', 'message': 'Username and password required'}, status=status.HTTP_400_BAD_REQUEST)
 
-	return sign_in_with_account_limit(request, cmd, username.strip(), password)
+	return sign_in_response(request, cmd, username.strip(), password)
 
 
 @transaction.atomic
-def sign_in_with_account_limit(request, cmd, username, password):
-	# Hold the account row lock through authentication so parallel failures cannot bypass the limit.
-	account_limit = SignInRateThrottle()
-	if not account_limit.allow_request(request, None):
-		return Response(
-			{'message': 'Please try again later.'},
-			status=status.HTTP_429_TOO_MANY_REQUESTS,
-			headers={'Retry-After': str(math.ceil(account_limit.wait()))},
-		)
+def sign_in_response(request, cmd, username, password):
 	login_username = resolve_login_username(username, admin_login=(cmd == "admin"))
 	user = authenticate(request, username=login_username, password=password)
 	if user is None or user.username != login_username:
-		account_limit.record_failure()
 		return Response({'status': 'Failure', 'message': 'Login failed'}, status=status.HTTP_401_UNAUTHORIZED)
 
 	admin = is_admin_user(user)
@@ -380,7 +372,6 @@ def sign_in_with_account_limit(request, cmd, username, password):
 	}, status=status.HTTP_200_OK)
 
 	set_refresh_cookie(response, request, refresh_token)
-	account_limit.reset()
 	return response
 
 
@@ -638,6 +629,9 @@ def Api_AdminFarmDelete(request, farm_id):
     try:
         with transaction.atomic():
             farm_obj = get_farm_for_admin(farm_id)
+            if not isinstance(request.data, dict):
+                request_fail("Data not object.")
+            validate_farm_version(farm_obj, request.data)
             farm_obj.delete()
             return Response({"message": "ok", "farm_id": int(farm_id)}, status=status.HTTP_200_OK)
     except Exception as e:
