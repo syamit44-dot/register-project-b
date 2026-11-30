@@ -1,5 +1,4 @@
 from django.db import models
-from django.db.models.functions import Lower
 from datetime import datetime
 from django.contrib.auth.models import User
 import uuid
@@ -398,19 +397,9 @@ class WebUserType(models.TextChoices):
 
 class ProfileUser(models.Model):
     product_family = models.CharField(max_length=20, choices=ProductFamily.choices, default=ProductFamily.STANDARD)
-    LOGIN_USERNAME_MAX_LENGTH = 50
 
     username        = models.OneToOneField(User, on_delete=models.CASCADE)
     account_type    = models.CharField(max_length=8, choices=WebUserType.choices, default=WebUserType.CUSTOMER)
-    login_username  = models.CharField(max_length=LOGIN_USERNAME_MAX_LENGTH, null=True, blank=True, editable=False)
-    login_username_key = models.GeneratedField(
-        expression=Lower("login_username"),
-        output_field=models.CharField(max_length=LOGIN_USERNAME_MAX_LENGTH),
-        max_length=LOGIN_USERNAME_MAX_LENGTH,
-        db_persist=False,
-        null=True,
-        unique=True,
-    )
     first_name      = models.CharField(max_length=50, null=True, blank=True)
     last_name       = models.CharField(max_length=50, null=True, blank=True)
     country	        = models.CharField("Country/ประเทศ", max_length=50, choices=ModelCountryChoices.choices, default=ModelCountryChoices.TH)
@@ -434,8 +423,8 @@ class ProfileUser(models.Model):
     @staticmethod
     def account_identity(user, profile=None):
         return {
-            "username": (profile.login_username if profile else None) or user.username,
-            "email": user.email or (user.username if "@" in user.username else ""),
+            "username": user.username,
+            "email": user.email,
             "product_family": profile.product_family if profile else None,
             "account_type": profile.account_type if profile else WebUserType.CUSTOMER,
         }

@@ -9,7 +9,7 @@ from .models import ProfileFarm, ProfileUser
 class FarmDeletionTests(TestCase):
     def setUp(self):
         user = User.objects.create_user(username='owner@example.com')
-        owner = ProfileUser.objects.create(username=user, login_username='Owner')
+        owner = ProfileUser.objects.create(username=user)
         self.farm = ProfileFarm.objects.create(nameFarm='Delete test', user=owner)
         admin = User.objects.create(username='admin', is_staff=True, is_superuser=True)
         self.client = APIClient()

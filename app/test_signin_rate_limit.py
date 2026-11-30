@@ -14,8 +14,8 @@ from .views import SignInRateThrottle
 class SignInRateLimitTests(TestCase):
     def setUp(self):
         self.client = APIClient()
-        user = User.objects.create_user(username='first@example.com', password='correct')
-        ProfileUser.objects.create(username=user, login_username='First')
+        user = User.objects.create_user(username='First', email='first@example.com', password='correct')
+        ProfileUser.objects.create(username=user)
         for target, result in [('verify_captcha', (True, None)), ('create_access_token', 'test-access'), ('create_refresh_token', 'test-refresh')]:
             patcher = patch('app.views.' + target, return_value=result)
             patcher.start()

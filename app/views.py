@@ -35,7 +35,7 @@ from .utilities import CheckEmailValidate, CheckPasswordValidate, verify_captcha
 # from django.core.mail import EmailMessage
 # from app.email_utils import threaded_send_to_email
 logger = logging.getLogger(__name__)
-LOGIN_USERNAME_PATTERN = re.compile(r"[A-Za-z0-9]+")
+LOGIN_USERNAME_PATTERN = re.compile(r"[A-Za-z0-9]{4,20}")
 
 class SignInRateThrottle(SimpleRateThrottle):
 	scope = 'signin'
@@ -149,10 +149,7 @@ def access_key_problem(access_key_obj):
 
 
 def signup_conflict(login_username, email):
-	if (
-		ProfileUser.objects.filter(login_username_key=login_username.lower()).exists()
-		or User.objects.filter(username__iexact=login_username).exists()
-	):
+	if User.objects.filter(username__iexact=login_username).exists():
 		return "username_taken", "Username already exists."
 	if User.objects.filter(username__iexact=email).exists() or User.objects.filter(email__iexact=email).exists():
 		return "email_taken", "Email already exists."
@@ -164,24 +161,12 @@ def signup_conflict_response(conflict):
 	return Response({"code": code, "error": message}, status=status.HTTP_409_CONFLICT)
 
 
-def resolve_login_username(identifier, admin_login):
+def resolve_login_username(identifier):
 	if "@" in identifier:
-		# Existing customer accounts use their email as the Django username.
-		users = User.objects.filter(username__iexact=identifier)
-		if not users.exists():
-			users = User.objects.filter(email__iexact=identifier)
-		matches = list(users.values_list("username", flat=True)[:2])
-		return matches[0] if len(matches) == 1 else identifier
-
-	# Native Django admin accounts retain priority on the admin entry point.
-	if admin_login and identifier in User.objects.filter(username=identifier).values_list("username", flat=True):
-		return identifier
-	if not LOGIN_USERNAME_PATTERN.fullmatch(identifier):
-		return identifier
-	profile = ProfileUser.objects.select_related("username").filter(login_username_key=identifier.lower()).first()
-	if profile is None:
-		return identifier
-	return profile.username.username if profile.login_username == identifier else None
+		user = User.objects.filter(email__iexact=identifier).values_list("username", flat=True).first()
+		if user is not None:
+			return user
+	return identifier
 
 
 # ==== AUTH ====================================================================
@@ -254,10 +239,9 @@ def Api_SignUp(request, cmd):
 		return Response({"error": "No access."}, status=status.HTTP_400_BAD_REQUEST)
 	if (
 		not isinstance(username, str)
-		or len(username) > ProfileUser.LOGIN_USERNAME_MAX_LENGTH
 		or not LOGIN_USERNAME_PATTERN.fullmatch(username)
 	):
-		return Response({"code": "invalid_username", "error": "Use 1–50 English letters or digits for the username."}, status=status.HTTP_400_BAD_REQUEST)
+		return Response({"code": "invalid_username", "error": "Use 4–20 English letters or digits for the username."}, status=status.HTTP_400_BAD_REQUEST)
 	if not isinstance(email, str) or len(email.strip()) > 150 or not CheckEmailValidate(email.strip()):
 		return Response({"code": "invalid_email", "error": "Enter a valid email address."}, status=status.HTTP_400_BAD_REQUEST)
 	email = email.strip().lower()
@@ -285,7 +269,7 @@ def Api_SignUp(request, cmd):
 				return problem
 
 			user_core = User.objects.create_user(
-				username=email,
+				username=username,
 				email=email,
 				password=password,
 				first_name=first_name,
@@ -293,7 +277,6 @@ def Api_SignUp(request, cmd):
 			)
 			ProfileUser.objects.create(
 				username=user_core,
-				login_username=username,
 				account_type=account_type,
 				product_family=family,
 				first_name=user_core.first_name,
@@ -346,7 +329,7 @@ def Api_SignIn(request, cmd):
 
 @transaction.atomic
 def sign_in_response(request, cmd, username, password):
-	login_username = resolve_login_username(username, admin_login=(cmd == "admin"))
+	login_username = resolve_login_username(username)
 	user = authenticate(request, username=login_username, password=password)
 	if user is None or user.username != login_username:
 		return Response({'status': 'Failure', 'message': 'Login failed'}, status=status.HTTP_401_UNAUTHORIZED)
