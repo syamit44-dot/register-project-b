@@ -303,6 +303,11 @@ def Api_SignUp(request, cmd):
 	return Response({"message": "Created success.", "username": username, }, status=status.HTTP_201_CREATED)
 
 
+def invalid_credentials_response():
+	return Response({"status": "Failure", "code": "invalid_credentials", "message": "Incorrect username or password."},
+	                status=status.HTTP_401_UNAUTHORIZED)
+
+
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([AllowAny])
@@ -322,7 +327,7 @@ def Api_SignIn(request, cmd):
 		return Response({"error": error}, status=403)
 
 	if not isinstance(username, str) or not username.strip() or not isinstance(password, str) or not password:
-		return Response({'status': 'Failure', 'message': 'Username and password required'}, status=status.HTTP_400_BAD_REQUEST)
+		return invalid_credentials_response()
 
 	return sign_in_response(request, cmd, username.strip(), password)
 
@@ -332,16 +337,16 @@ def sign_in_response(request, cmd, username, password):
 	login_username = resolve_login_username(username)
 	user = authenticate(request, username=login_username, password=password)
 	if user is None or user.username != login_username:
-		return Response({'status': 'Failure', 'message': 'Login failed'}, status=status.HTTP_401_UNAUTHORIZED)
+		return invalid_credentials_response()
 
 	admin = is_admin_user(user)
 	if cmd == "admin" and not admin:
-		return Response(data=TempNetResponseMsg.NO_PERM, status=status.HTTP_403_FORBIDDEN)
+		return invalid_credentials_response()
 
 	# admins (createsuperuser) do not need a ProfileUser to sign in
 	profile = getattr(user, "profileuser", None)
 	if not admin and profile is None:
-		return Response({'status': 'Failure', 'message': 'User not registered'}, status=status.HTTP_404_NOT_FOUND)
+		return invalid_credentials_response()
 
 	access_token = create_access_token(user)
 	refresh_token = create_refresh_token(user)

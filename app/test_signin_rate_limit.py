@@ -93,6 +93,17 @@ class SignInRateLimitTests(TestCase):
         self.assertTrue(cookie['secure'])
         self.assertEqual(cookie['samesite'], 'None')
 
+    def test_credential_failures_share_one_message(self):
+        for username, password, admin in [
+            ('First', 'wrong', False), ('Missing', 'correct', False),
+            ('', 'correct', False), ('First', '', False), ('First', 'correct', True),
+        ]:
+            with self.subTest(username=username, admin=admin):
+                response = self.login(username=username, password=password, admin=admin)
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(response.data['code'], 'invalid_credentials')
+                self.assertEqual(response.data['message'], 'Incorrect username or password.')
+
     def test_configured_limit(self):
         limit = SignInRateThrottle()
         self.assertEqual((limit.num_requests, limit.duration), (5, 300))
