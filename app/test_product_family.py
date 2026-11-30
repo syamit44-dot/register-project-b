@@ -18,17 +18,13 @@ class ProductFamilyTests(TestCase):
     @patch("app.views.create_refresh_token", return_value="refresh")
     @patch("app.views.create_access_token", return_value="access")
     @patch("app.views.verify_captcha", return_value=(True, None))
-    def test_signup_then_sign_in_only_through_own_family(self, *_):
+    def test_shared_signin_returns_registered_family(self, *_):
         data = dict(username="AviTest", email="signup@example.com", password="Strong123456",
                     country="Thailand", accessKey=AccessKey.objects.create().key, captcha_token="test",
                     product_family="avicore", account_type="dealer")
         signup = self.client.post("/api/signup", data, format="json")
         self.assertEqual(signup.status_code, 201, signup.data)
         data.pop("product_family")
-        wrong = self.client.post("/api/signin", data, format="json")
-        self.assertEqual(wrong.status_code, 403)
-        self.assertNotIn("access_token", wrong.data)
-        data["product_family"] = "avicore"
         signed_in = self.client.post("/api/signin", data, format="json")
         self.assertEqual(signed_in.status_code, 200, signed_in.data)
         self.assertEqual(signed_in.data["product_family"], "avicore")

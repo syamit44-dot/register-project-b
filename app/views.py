@@ -360,9 +360,6 @@ def sign_in_response(request, cmd, username, password):
 	if not admin and profile is None:
 		return Response({'status': 'Failure', 'message': 'User not registered'}, status=status.HTTP_404_NOT_FOUND)
 
-	if cmd != "admin" and profile and profile.product_family != request.data.get("product_family", ProductFamily.STANDARD):
-		return Response({"code": "wrong_product_family", "message": "Use the sign-in page for your product family."}, status=403)
-
 	access_token = create_access_token(user)
 	refresh_token = create_refresh_token(user)
 
