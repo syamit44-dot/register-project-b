@@ -188,7 +188,7 @@ def create_farm(farm_data, owner, farm_serializer_class):
     farm_serializer = farm_serializer_class(data=farm_data)
     farm_serializer.is_valid(raise_exception=True)
     try:
-        return farm_serializer.save(user=owner, status=StatusChoices.PENDING)
+        return farm_serializer.save(user=owner, product_family=owner.product_family, status=StatusChoices.PENDING)
     except IntegrityError:
         request_fail("Farm name already exists in the system.")
 
@@ -279,7 +279,7 @@ def sync_devices(farm_obj, items):
         check_dup_in_batch(smartlink_sn, seen_smartlink, "smartlinkSN duplicated in submitted data.")
 
         if "modelTemp" in device:
-            model_temp = get_equipment_model(device.get("modelTemp"), EquipmentCategory.CONTROLLER)
+            model_temp = get_equipment_model(device.get("modelTemp"), ProductFamily.device_category(farm_obj.product_family))
         elif existing:
             model_temp = existing.modelTemp
         else:
@@ -454,7 +454,7 @@ def sync_userapps(farm_obj, items):
             })
 
         if "deviceModel" in item:
-            device_model = get_equipment_model(item.get("deviceModel"), *ProfileUserApp.APP_EQUIPMENT_CATEGORIES)
+            device_model = get_equipment_model(item.get("deviceModel"), ProductFamily.device_category(farm_obj.product_family), EquipmentCategory.SILONIC)
         elif existing:
             device_model = existing.deviceModel
         else:

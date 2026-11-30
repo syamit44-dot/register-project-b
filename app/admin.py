@@ -61,8 +61,15 @@ class ProfileUserAppInline(admin.TabularInline):
     autocomplete_fields = ['nameFarm']
 
 class ProfileFarmMenu(admin.ModelAdmin):
-    list_display = ('nameFarm', 'numbOfHouse', 'ip_address', 'date_created')
+    list_filter = ('product_family',)
+    readonly_fields = ('product_family',)
+    list_display = ('nameFarm', 'product_family', 'numbOfHouse', 'ip_address', 'date_created')
     search_fields = ['nameFarm', 'numbOfHouse', 'ip_address']
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.product_family = obj.user.product_family
+        super().save_model(request, obj, form, change)
 
     def number_Of_House(self, obj):
         _numberOfHouse = ProfileDevice.objects.filter(nameFarm=obj.id).count()

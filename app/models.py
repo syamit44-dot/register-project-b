@@ -300,6 +300,7 @@ class TypeChoices(models.TextChoices):
     TEMPVIEW         = 'TEMPVIEW', 'TempView/FarmNet'
 
 class EquipmentCategory(models.TextChoices):
+    AVICORE = 'AVICORE', 'AviCore'
     CONTROLLER      = 'CONTROLLER', 'Controller'
     ALARM           = 'ALARM', 'Alarm'
     EGG             = 'EGG', 'Egg'
@@ -381,12 +382,22 @@ class LoginRateLimit(models.Model):
         db_table = "login_rate_limit"
 
 
+class ProductFamily(models.TextChoices):
+    STANDARD = 'standard', 'Standard'
+    AVICORE = 'avicore', 'AviCore'
+
+    @classmethod
+    def device_category(cls, family):
+        return EquipmentCategory.AVICORE if family == cls.AVICORE else EquipmentCategory.CONTROLLER
+
+
 class WebUserType(models.TextChoices):
     CUSTOMER = "customer", "Customer"
     DEALER = "dealer", "Distributor"
 
 
 class ProfileUser(models.Model):
+    product_family = models.CharField(max_length=20, choices=ProductFamily.choices, default=ProductFamily.STANDARD)
     LOGIN_USERNAME_MAX_LENGTH = 50
 
     username        = models.OneToOneField(User, on_delete=models.CASCADE)
@@ -425,6 +436,7 @@ class ProfileUser(models.Model):
         return {
             "username": (profile.login_username if profile else None) or user.username,
             "email": user.email or (user.username if "@" in user.username else ""),
+            "product_family": profile.product_family if profile else None,
             "account_type": profile.account_type if profile else WebUserType.CUSTOMER,
         }
 
@@ -445,6 +457,7 @@ FARM_ICON_TEXT_PATTERN = r"\A[A-Za-z0-9]{1,3}\Z"
 
 
 class ProfileFarm(models.Model):
+    product_family = models.CharField(max_length=20, choices=ProductFamily.choices, default=ProductFamily.STANDARD)
     TIMEZONE_CHOICES = zip(pytz.all_timezones, pytz.all_timezones)
     status          = models.CharField("Status/สถานะ", max_length=50, choices=StatusChoices.choices, default=StatusChoices.PENDING)
     nameFarm 	    = models.CharField("Name Farm/ชื่อฟาร์มแบบย่อ", max_length=100, unique=True)
@@ -487,7 +500,7 @@ class ProfileFarm(models.Model):
 
 
 class ProfileUserApp(models.Model):
-    APP_EQUIPMENT_CATEGORIES = (EquipmentCategory.CONTROLLER, EquipmentCategory.SILONIC)
+    APP_EQUIPMENT_CATEGORIES = (EquipmentCategory.CONTROLLER, EquipmentCategory.AVICORE, EquipmentCategory.SILONIC)
 
     USER            = 'Normaluser'
     SUPERUSER       = 'Superuser'
@@ -513,10 +526,12 @@ class ProfileUserApp(models.Model):
 
 class ProfileDevice(EquipmentCategoryGuardMixin, models.Model):
     equipment_field   = "modelTemp"
-    expected_category = EquipmentCategory.CONTROLLER
+    @property
+    def expected_category(self):
+        return ProductFamily.device_category(self.nameFarm.product_family) if self.nameFarm_id else None
 
     type          = models.CharField("ประเภทการเชื่อมต่อ", max_length=20, choices=TypeChoices, default=TypeChoices.SMARTLINK)
-    modelTemp     = models.ForeignKey(EquipmentModel, on_delete=models.PROTECT, related_name="devices",limit_choices_to={"category": EquipmentCategory.CONTROLLER},verbose_name='รุ่นเครื่อง')
+    modelTemp     = models.ForeignKey(EquipmentModel, on_delete=models.PROTECT, related_name="devices",limit_choices_to={"category__in": (EquipmentCategory.CONTROLLER, EquipmentCategory.AVICORE)},verbose_name='รุ่นเครื่อง')
     nameFarm      = models.ForeignKey('ProfileFarm', on_delete=models.CASCADE, related_name="devices", verbose_name='ชื่อฟาร์มแบบย่อ')
     house         = models.CharField('หมายเลขโรงเรือน', max_length=10, blank=False, default='1')
     controllerSN  = models.CharField('รหัสคอนโทรลเลอร์', max_length=50, blank=True, null=True, unique=True)

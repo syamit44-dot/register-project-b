@@ -265,6 +265,9 @@ def Api_SignUp(request, cmd):
 		return Response({"error": "Username or Password must be a valid."}, status=status.HTTP_401_UNAUTHORIZED)
 	if not country or country not in ModelCountryChoices.values:
 		return Response({"error": "Invalid country."}, status=status.HTTP_400_BAD_REQUEST)
+	family = request.data.get('product_family', ProductFamily.STANDARD)
+	if family not in ProductFamily.values:
+		return Response({'code': 'invalid_product_family', 'error': 'Choose a product family.'}, status=400)
 	if account_type not in WebUserType.values:
 		return Response({"code": "invalid_account_type", "error": "Choose Customer or Distributor."}, status=status.HTTP_400_BAD_REQUEST)
 	conflict = signup_conflict(username, email)
@@ -292,6 +295,7 @@ def Api_SignUp(request, cmd):
 				username=user_core,
 				login_username=username,
 				account_type=account_type,
+				product_family=family,
 				first_name=user_core.first_name,
 				last_name=user_core.last_name,
 				mobile=mobile,
@@ -355,6 +359,9 @@ def sign_in_response(request, cmd, username, password):
 	profile = getattr(user, "profileuser", None)
 	if not admin and profile is None:
 		return Response({'status': 'Failure', 'message': 'User not registered'}, status=status.HTTP_404_NOT_FOUND)
+
+	if cmd != "admin" and profile and profile.product_family != request.data.get("product_family", ProductFamily.STANDARD):
+		return Response({"code": "wrong_product_family", "message": "Use the sign-in page for your product family."}, status=403)
 
 	access_token = create_access_token(user)
 	refresh_token = create_refresh_token(user)
@@ -462,6 +469,18 @@ def farm_queryset_with_children():
 @permission_classes([IsAuthenticated])
 def Api_EquipmentModels(request):
     queryset = EquipmentModel.objects.all()
+    if is_admin_user(request.user):
+        family = request.query_params.get("product_family")
+        if family is not None and family not in ProductFamily.values:
+            return Response({"detail": "Invalid product family."}, status=400)
+    else:
+        profile = get_profile(request)
+        if profile is None:
+            return Response(data=TempNetResponseMsg.NO_USER, status=403)
+        family = profile.product_family
+    if family:
+        other_category = EquipmentCategory.CONTROLLER if family == ProductFamily.AVICORE else EquipmentCategory.AVICORE
+        queryset = queryset.exclude(category=other_category)
     category = normalize_blank(request.query_params.get("category"))
     if category:
         category = category.upper()
@@ -484,7 +503,7 @@ def Api_GetFarm(request, cmd, farm_id=None):
             if farm_id is None and is_admin_user(request.user):
                 return Response([], status=status.HTTP_200_OK)
             return Response(data=TempNetResponseMsg.NO_USER, status=status.HTTP_404_NOT_FOUND)
-        farm_queryset = farm_queryset_with_children().filter(user=profile)
+        farm_queryset = farm_queryset_with_children().filter(user=profile, product_family=profile.product_family)
 
     elif cmd == "admin":
         denied = get_admin_only_response(request)
@@ -523,7 +542,7 @@ def Api_FarmIcon(request, farm_id):
 
     profile = get_profile(request)
     with transaction.atomic():
-        farm = ProfileFarm.objects.select_for_update().filter(pk=farm_id, user=profile).first()
+        farm = ProfileFarm.objects.select_for_update().filter(pk=farm_id, user=profile, product_family=profile.product_family).first()
         if farm is None:
             return Response({"detail": "Farm not found."}, status=status.HTTP_404_NOT_FOUND)
         farm.icon_id = icon_id
@@ -560,7 +579,7 @@ def Api_RequestFarm(request, cmd):
                 if not farm_id:
                     request_fail("No farm id.")
 
-                farm_obj = ProfileFarm.objects.select_for_update().filter(id=farm_id, user=profile).first()
+                farm_obj = ProfileFarm.objects.select_for_update().filter(id=farm_id, user=profile, product_family=profile.product_family).first()
                 if not farm_obj:
                     request_fail("Farm not found.", http_status=status.HTTP_404_NOT_FOUND)
                 require_editable_farm(farm_obj)
