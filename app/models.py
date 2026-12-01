@@ -299,7 +299,7 @@ class TypeChoices(models.TextChoices):
     TEMPVIEW         = 'TEMPVIEW', 'TempView/FarmNet'
 
 class EquipmentCategory(models.TextChoices):
-    AVICORE = 'AVICORE', 'AviCore'
+    AVICORE = 'AVICORE', 'AVICORE'
     CONTROLLER      = 'CONTROLLER', 'Controller'
     ALARM           = 'ALARM', 'Alarm'
     EGG             = 'EGG', 'Egg'
