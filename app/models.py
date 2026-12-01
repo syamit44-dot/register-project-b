@@ -515,11 +515,19 @@ class ProfileUserApp(models.Model):
 
 class ProfileDevice(EquipmentCategoryGuardMixin, models.Model):
     equipment_field   = "modelTemp"
+
+    def clean(self):
+        super().clean()
+        if self.modelTemp_id and self.modelTemp.category == EquipmentCategory.AVICORE:
+            self.type = self.smartlinkSN = None
+        elif not self.type:
+            raise ValidationError({"type": "Select a communication type."})
+
     @property
     def expected_category(self):
         return ProductFamily.device_category(self.nameFarm.product_family) if self.nameFarm_id else None
 
-    type          = models.CharField("ประเภทการเชื่อมต่อ", max_length=20, choices=TypeChoices, default=TypeChoices.SMARTLINK)
+    type          = models.CharField("ประเภทการเชื่อมต่อ", max_length=20, choices=TypeChoices, null=True, blank=True, default=TypeChoices.SMARTLINK)
     modelTemp     = models.ForeignKey(EquipmentModel, on_delete=models.PROTECT, related_name="devices",limit_choices_to={"category__in": (EquipmentCategory.CONTROLLER, EquipmentCategory.AVICORE)},verbose_name='รุ่นเครื่อง')
     nameFarm      = models.ForeignKey('ProfileFarm', on_delete=models.CASCADE, related_name="devices", verbose_name='ชื่อฟาร์มแบบย่อ')
     house         = models.CharField('หมายเลขโรงเรือน', max_length=10, blank=False, default='1')

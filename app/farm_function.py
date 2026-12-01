@@ -226,10 +226,10 @@ def update_farm(farm_obj, farm_data, farm_serializer_class):
 # ---------------------------------------------------------------------------
 # Devices (controller, 1 row per house)
 # ---------------------------------------------------------------------------
-def clean_device_payload(device, existing=None):
+def clean_device_payload(device, existing, family):
     validate_item(device, "device")
 
-    device_type = get_type(
+    device_type = None if family == ProductFamily.AVICORE else get_type(
         device.get("type"),
         existing_value=(existing.type if existing else None),
         provided="type" in device,
@@ -246,7 +246,7 @@ def clean_device_payload(device, existing=None):
     else:
         smartlink_sn = existing.smartlinkSN if existing else None
 
-    if device_type == TypeChoices.TEMPVIEW:
+    if device_type != TypeChoices.SMARTLINK:
         smartlink_sn = None
     else:
         request_farm(smartlink_sn, "smartlinkSN is required for SmartLink type.")
@@ -273,7 +273,7 @@ def sync_devices(farm_obj, items):
             if not existing:
                 request_fail("Device id not found in this farm.")
 
-        device_type, controller_sn, smartlink_sn, house = clean_device_payload(device, existing)
+        device_type, controller_sn, smartlink_sn, house = clean_device_payload(device, existing, farm_obj.product_family)
         check_dup_in_batch(house, seen_houses, f"Device house {house} duplicated in submitted data.")
         check_dup_in_batch(controller_sn, seen_controller, "controllerSN duplicated in submitted data.")
         check_dup_in_batch(smartlink_sn, seen_smartlink, "smartlinkSN duplicated in submitted data.")

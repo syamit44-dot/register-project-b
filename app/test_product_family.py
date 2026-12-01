@@ -48,7 +48,7 @@ class ProductFamilyTests(TestCase):
                                 timezone="Asia/Bangkok", contact="Test", mobile="+66812345678",
                                 emailFarm="farm@example.com", saleName="Seller", saleContract={"line":"test"},
                                 pdpa_consent=True, numbOfHouse="1", product_family="standard"),
-                   "device":[dict(modelTemp=self.controller.pk, house="1", type="TEMPVIEW", controllerSN="TEST-1")]}
+                   "device":[dict(modelTemp=self.controller.pk, house="1", controllerSN="TEST-1")]}
         wrong = self.client.post("/api/request/new", payload, format="json")
         self.assertEqual(wrong.status_code, 400, wrong.data)
         payload["device"][0]["modelTemp"] = self.avi.pk
@@ -56,6 +56,10 @@ class ProductFamilyTests(TestCase):
         self.assertEqual(created.status_code, 201, created.data)
         farm = ProfileFarm.objects.get(pk=created.data["farm_id"])
         self.assertEqual(farm.product_family, "avicore")
+        device = farm.devices.get()
+        self.assertEqual(device.controllerSN, "TEST-1")
+        self.assertIsNone(device.type)
+        self.assertIsNone(device.smartlinkSN)
         other = ProfileFarm.objects.create(nameFarm="Standard", user=self.owner)
         self.assertEqual(self.client.get(f"/api/get-farm/user/{other.pk}").status_code, 404)
         self.assertEqual(len(self.client.get("/api/get-farm/user").data), 1)
