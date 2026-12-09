@@ -33,6 +33,7 @@ def enforce_unique_identifiers(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
+    atomic = False
     dependencies = [
         ("app", "0013_product_families"),
         ("auth", "0012_alter_user_first_name_max_length"),
